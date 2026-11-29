@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "palette": [
+    { "title": "Sessions: show panel", "command": "sessions.show", "words": "sessions resume agent history panel" },
+    { "title": "Sessions: select panel", "command": "layout.select", "args": { "stack": "panel-body", "child": "sessions" }, "words": "sessions panel" },
+    { "title": "Sessions: show side panel", "command": "layout.show", "args": { "id": "panel" }, "words": "sessions panel files changes" }
+  ]
+}
