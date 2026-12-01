@@ -1,5 +1,5 @@
 // Sessions panel for Herdr: lists the last sessions of the agent in the
-// focused pane (claude-code, omp, goose, vibe, kimi) for that pane's folder,
+// focused pane (claude-code, omp, goose, vibe, kimi, opencode) for that pane's folder,
 // with one-click resume. File stores are scanned head/tail only; goose and
 // kimi are listed through their own CLIs. Local machine only.
 import { View, div } from "gpui-kit";
@@ -131,7 +131,7 @@ async function watchOrParent(dir, parent, match) {
 const AGENT_KEYS = {
   "claude-code": "claude", "claude": "claude",
   "omp": "omp", "goose": "goose", "vibe": "vibe", "vibe-rs": "vibe",
-  "kimi": "kimi", "kimi-code": "kimi",
+  "kimi": "kimi", "kimi-code": "kimi", "opencode": "opencode",
 };
 
 function context() {
@@ -561,6 +561,40 @@ ADAPTERS.kimi = {
   },
 };
 
+// --- opencode: SQLite ~/.local/share/opencode/opencode.db (`session_v2`
+// table), listed through the CLI only — never read the db directly.
+ADAPTERS.opencode = {
+  key: "opencode", label: "opencode",
+  async list(cwd, limit) {
+    const r = await exec("opencode", ["session", "list", "--format", "json", "--max-count", String(limit + 5)], { cwd, timeout: 20000 });
+    if (r.code !== 0) return [];
+    let arr;
+    try { arr = JSON.parse(r.stdout); } catch { return []; }
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(Boolean)
+      .map(s => ({
+        id: s.id, agent: "opencode",
+        summary: s.title || "(no summary)",
+        when: typeof s.updated === "number" ? s.updated : (Date.parse(s.updated || "") || 0),
+        messages: null,
+      }))
+      .sort((a, b) => b.when - a.when).slice(0, limit);
+  },
+  resumeArgv(s) { return ["opencode", "--session", s.id]; },
+  async watchDirs() {
+    const dir = home() + "/.local/share/opencode";
+    return (await dirExists(dir)) ? [dir] : [];
+  },
+  // Listing opens the sqlite db and touches -wal/-shm (mtime), so a watch
+  // event alone would relist forever; real writes change size/mtime beyond that.
+  async fingerprint() {
+    const d = home() + "/.local/share/opencode";
+    const r = await exec("sh", ["-c", 'cd "$1" && stat -c "%s %.9Y" opencode.db 2>/dev/null; stat -c "%s" opencode.db-wal 2>/dev/null; true', "sh", d], { timeout: 5000 }).catch(() => null);
+    return r ? r.stdout.trim() : null;
+  },
+};
+
 // ---------- the panel ----------
 
 export default class Sessions extends View {
@@ -806,7 +840,7 @@ export default class Sessions extends View {
       .child("Sessions live on the local machine — this space runs on " + ctx.on + ".");
     if (this.loading && !this.sessions.length) return div().p(8).text_size(12).text_color(t.dim).child("Loading sessions…");
     if (!ctx.agent && !ctx.shell) return div().p(8).text_size(12).text_color(t.dim)
-      .child("No session list for " + ctx.programName + " here. Focus a pane running claude, omp, goose, vibe or kimi.");
+      .child("No session list for " + ctx.programName + " here. Focus a pane running claude, omp, goose, vibe, kimi or opencode.");
     if (!this.sessions.length) return div().p(8).text_size(12).text_color(t.dim)
       .child(ctx.agent ? "No " + ADAPTERS[ctx.agent].label + " sessions in this folder yet." : "No sessions in this folder yet.");
     return v_flex().id("sessions-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
